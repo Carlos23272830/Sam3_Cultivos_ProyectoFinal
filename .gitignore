@@ -24,3 +24,6 @@ gcp-key*.json
 .idea/
 .DS_Store
 Thumbs.db
+
+# Capturas locales de pruebas (las imágenes van al bucket)
+capturas/
