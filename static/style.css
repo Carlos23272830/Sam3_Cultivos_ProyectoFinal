@@ -130,3 +130,7 @@ pre { background: var(--panel-2); border-radius: 8px; padding: 10px; overflow: a
   padding: 9px 16px; border-radius: 8px; font-size: 13px; z-index: 10; box-shadow: 0 4px 16px rgba(0,0,0,.25); }
 .toast.err { background: var(--danger); color: #fff; }
 .toast[hidden] { display: none; }
+
+/* enlace con aspecto de botón (descargar reporte) */
+a.btn-link { text-decoration: none; display: inline-flex; align-items: center; color: inherit; padding: 7px 12px;
+  border-radius: 8px; border: 1px solid var(--border); background: var(--panel-2); }

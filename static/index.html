@@ -14,6 +14,7 @@
 <nav class="tabs" role="tablist">
   <button role="tab" data-tab="satelital">🛰️ Satelital</button>
   <button role="tab" data-tab="historial">🕘 Historial</button>
+  <button role="tab" data-tab="reporte">📋 Reporte</button>
 </nav>
 
 <main>
@@ -109,6 +110,22 @@
       </div>
     </div>
   </div>
+</section>
+<!-- ======================= REPORTE ======================= -->
+<section class="tab" id="tab-reporte" hidden>
+  <div class="hist-bar">
+    <h3 style="margin:0">Reporte de predicciones</h3>
+    <span class="badge" id="r-env"></span>
+    <span class="grow"></span>
+    <a class="secondary btn-link" href="/predicciones.txt" id="r-download">Descargar archivo .txt</a>
+    <button class="secondary" id="r-refresh">Actualizar</button>
+  </div>
+  <div class="hint" id="r-file" style="margin-bottom:10px"></div>
+  <div class="cards" id="r-cards"></div>
+  <div class="table-wrap" style="margin-top:14px"><table><thead><tr>
+    <th>Fecha (UTC)</th><th>Imagen</th><th class="num">Parcelas</th><th class="num">Cobertura</th>
+    <th class="num">Vigorosa</th><th class="num">Moderada</th><th class="num">Suelo</th><th class="num">Segundos</th><th>Modelo</th>
+  </tr></thead><tbody id="r-rows"></tbody></table></div>
 </section>
 </main>
 <div class="toast" id="toast" hidden></div>

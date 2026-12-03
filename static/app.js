@@ -198,6 +198,7 @@ class Workspace {
       await this.cfg.render(this);
       this.viewer.setLayer(this.layer);
       this.status(`Listo · ${this.result.seconds} s${this.cfg.cachedNote?.(this) || ""}`);
+      Reporte.dirty = true;
     } catch (e) { this.status(e.message, "err"); }
     this.busy = false; this.setBusy(false);
     if (this.queued) { this.queued = false; this.run(); }
@@ -483,6 +484,36 @@ const History = {
 };
 History.init();
 
+// ================================================================ 📋 REPORTE
+const Reporte = {
+  dirty: true,
+  init() { $("#r-refresh").onclick = () => this.refresh(); },
+  async refresh() {
+    try {
+      const d = await jsonOrThrow(await fetch("/predicciones?ultimas=50"));
+      const p = d.promedios || {}, pct = v => v == null ? "—" : `${v}%`;
+      $("#r-env").textContent = `entorno: ${d.entorno}`;
+      $("#r-file").textContent = `Archivo: ${d.archivo}`;
+      $("#r-cards").innerHTML = [
+        ["Predicciones registradas", d.total, d.ultima_fecha ? `última: ${d.ultima_fecha.replace("T", " ").slice(0, 19)}` : "todavía ninguna"],
+        ["Parcelas (promedio)", p.parcelas ?? "—", "por imagen"],
+        ["Cobertura (promedio)", pct(p.cobertura_pct), "de la imagen delimitada"],
+        ["Vigorosa (promedio)", pct(p.vigorosa_pct), "del área de parcelas"],
+        ["Suelo / cosechada (promedio)", pct(p.suelo_pct), "del área de parcelas"],
+      ].map(([k, v, sub]) => `<div class="card"><div class="k">${esc(k)}</div><div class="v">${esc(v)}</div><div class="s">${esc(sub)}</div></div>`).join("");
+      $("#r-rows").innerHTML = d.ultimas.map(r => {
+        const q = r.prediccion || {};
+        return `<tr><td>${esc(r.fecha.replace("T", " ").slice(0, 19))}</td><td>${esc(r.imagen?.nombre || r.imagen?.id)}</td>
+          <td class="num">${q.parcelas ?? "—"}</td><td class="num">${pct(q.cobertura_pct)}</td>
+          <td class="num">${pct(q.vigorosa_pct)}</td><td class="num">${pct(q.moderada_pct)}</td><td class="num">${pct(q.suelo_pct)}</td>
+          <td class="num">${r.segundos ?? "—"}</td><td class="hint">${esc(r.modelo)}</td></tr>`;
+      }).join("") || `<tr><td colspan="9" class="hint">Todavía no hay predicciones. Analiza una imagen en la pestaña Satelital.</td></tr>`;
+      this.dirty = false;
+    } catch (e) { toast("No se pudo cargar el reporte: " + e.message, true); }
+  },
+};
+Reporte.init();
+
 // ================================================================ pestañas y estado
 function showTab(name) {
   if (!$(`#tab-${name}`)) name = "satelital";
@@ -490,6 +521,7 @@ function showTab(name) {
   for (const s of $$("section.tab")) s.hidden = s.id !== `tab-${name}`;
   if (location.hash !== "#" + name) history.replaceState(null, "", "#" + name);
   if (name === "historial" && History.dirty) { History.showList(); History.refresh(); }
+  if (name === "reporte") Reporte.refresh();
 }
 for (const b of $$("nav.tabs button")) b.onclick = () => showTab(b.dataset.tab);
 window.addEventListener("hashchange", () => showTab(location.hash.slice(1)));
