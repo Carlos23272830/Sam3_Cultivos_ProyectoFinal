@@ -6,6 +6,9 @@ FROM python:3.11-slim
 
 ARG ORT_PACKAGE="onnxruntime-gpu[cuda,cudnn]==1.22.0"
 ARG SAM3_VARIANT=q4
+# Repo de Hugging Face y revisión del modelo (un modelo nuevo = otra revisión o repo)
+ARG SAM3_REPO_ID=tepirale/sam3-ONNX
+ARG SAM3_REVISION=main
 ARG BAKE_MODELS=1
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
@@ -13,6 +16,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PIP_NO_CACHE_DIR=1 \
     SAM3_MODEL_DIR=/models \
     SAM3_VARIANT=${SAM3_VARIANT} \
+    SAM3_REPO_ID=${SAM3_REPO_ID} \
+    SAM3_REVISION=${SAM3_REVISION} \
     SAM3_DEVICE=auto \
     SAM3_DATA_DIR=/data \
     HF_HOME=/models/.hf \

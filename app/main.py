@@ -77,6 +77,7 @@ def health():
     return {
         "ready": m is not None,
         "variant": m.variant if m else None,
+        "modelo": m.version if m else None,
         "device": m.device if m else None,
         "history_persistent": history.is_persistent(),
     }

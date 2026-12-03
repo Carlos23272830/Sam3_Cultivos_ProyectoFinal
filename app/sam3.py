@@ -23,7 +23,10 @@ from tokenizers import Tokenizer
 
 log = logging.getLogger("sam3")
 
-REPO_ID = "tepirale/sam3-ONNX"
+# Dónde vive el modelo: repo de Hugging Face + revisión (rama, tag o commit).
+# Publicar un modelo nuevo = cambiar estas variables; el .onnx nunca está en el repositorio.
+REPO_ID = os.getenv("SAM3_REPO_ID", "tepirale/sam3-ONNX")
+REVISION = os.getenv("SAM3_REVISION", "main")
 IMAGE_SIZE = 1008
 TEXT_LEN = 32
 MEAN = np.array([0.5, 0.5, 0.5], dtype=np.float32).reshape(3, 1, 1)
@@ -35,21 +38,36 @@ def _suffix(variant: str) -> str:
     return "" if variant in ("", "fp32") else f"_{variant}"
 
 
-def ensure_models(model_dir: Path, variant: str) -> None:
-    """Descarga los .onnx de la variante (y tokenizer) si no están en model_dir."""
+def model_version(variant: str, repo_id: str | None = None, revision: str | None = None) -> str:
+    """Identificador legible del modelo, p. ej. 'tepirale/sam3-ONNX@main:q4'."""
+    return f"{repo_id or REPO_ID}@{revision or REVISION}:{variant}"
+
+
+def ensure_models(model_dir: Path, variant: str, repo_id: str | None = None, revision: str | None = None) -> None:
+    """Descarga de Hugging Face los .onnx de la variante (y el tokenizer) si no están en model_dir.
+
+    Guarda en model_dir/modelo.txt qué versión se descargó: si cambia el repo o la revisión,
+    se vuelve a descargar.
+    """
     sfx = _suffix(variant)
+    version = model_version(variant, repo_id, revision)
     needed = [model_dir / "onnx" / f"{c}{sfx}.onnx" for c in COMPONENTS]
     needed.append(model_dir / "tokenizer.json")
-    if all(p.exists() for p in needed):
+    marker = model_dir / "modelo.txt"
+    current = marker.read_text().strip() if marker.exists() else version  # sin marca = instalación previa
+    if all(p.exists() for p in needed) and current == version:
         return
     from huggingface_hub import snapshot_download
 
-    log.info("Descargando modelos '%s' de %s en %s (puede tardar)...", variant, REPO_ID, model_dir)
+    log.info("Descargando modelo %s en %s (puede tardar)...", version, model_dir)
     snapshot_download(
-        REPO_ID,
+        repo_id or REPO_ID,
+        revision=revision or REVISION,
         local_dir=str(model_dir),
         allow_patterns=[f"onnx/{c}{sfx}.onnx*" for c in COMPONENTS] + ["*.json"],
     )
+    model_dir.mkdir(parents=True, exist_ok=True)
+    marker.write_text(version + "\n")
 
 
 def gpu_count() -> int:
@@ -116,6 +134,7 @@ class Sam3:
         self, model_dir: Path, variant: str = "q4", threads: int = 0, cache_size: int = 3, device: str = "auto"
     ):
         self.variant = variant
+        self.version = variant  # from_env() lo reemplaza por repo@revisión:variante
         sfx = _suffix(variant)
         opts = ort.SessionOptions()
         opts.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
@@ -244,10 +263,12 @@ def from_env() -> Sam3:
     model_dir = Path(os.getenv("SAM3_MODEL_DIR", "/models"))
     variant = os.getenv("SAM3_VARIANT", "q4")
     ensure_models(model_dir, variant)
-    return Sam3(
+    m = Sam3(
         model_dir,
         variant=variant,
         threads=int(os.getenv("SAM3_THREADS", "0")),
         cache_size=int(os.getenv("SAM3_IMAGE_CACHE", "3")),
         device=os.getenv("SAM3_DEVICE", "auto"),
     )
+    m.version = model_version(variant)
+    return m
