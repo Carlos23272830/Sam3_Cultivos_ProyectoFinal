@@ -6,6 +6,15 @@ Partimos de la app existente (FastAPI + SAM 3 en ONNX para salud de cultivos y s
 Hay que construir un sistema que, con cada cambio en `dev` o `prod`, pruebe un modelo nuevo y lo
 despliegue solo en el endpoint de esa rama.
 
+### Decisiones tomadas durante el desarrollo (2026-12-03)
+
+- **Modelo desde Hugging Face**, no desde un bucket propio. La referencia es `SAM3_REPO_ID` +
+  `SAM3_REVISION` + `SAM3_VARIANT`. La fase 2 original (`app/storage.py`, `MODEL_URI`,
+  `subir_modelo.py`) no se hizo.
+- **Prototipo = pestaña Satelital.** Se quitaron Salud del cultivo y Detección. La predicción que
+  se registra es el análisis de parcelas (`/analyze/satellite`), y se agregó la pestaña Reporte.
+- El estado final y las instrucciones de despliegue están en el [README](../README.md).
+
 ## 2. Cómo se cumple cada punto de la rúbrica
 
 | Requisito | Cómo se resuelve |
