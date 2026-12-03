@@ -13,3 +13,8 @@ y, si pasa, construye el contenedor y lo despliega en su endpoint.
 - Los datos de prueba tampoco: la etapa de test los obtiene del bucket.
 
 El plan de trabajo está en [docs/PLAN.md](docs/PLAN.md).
+
+## Integrantes
+
+- Carlos Villada
+- Nicolai Potes
