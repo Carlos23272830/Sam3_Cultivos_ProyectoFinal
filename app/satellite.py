@@ -10,14 +10,16 @@
 """
 from __future__ import annotations
 
+import io
 from collections import OrderedDict
 from dataclasses import dataclass, field
 
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageOps
 
 from .sam3 import Sam3
 
+MAX_SIDE = 2048  # las imágenes se procesan a este tamaño máximo
 DEFAULT_PROMPTS = ["plot of land", "field", "crop field"]  # ver README: "agricultural field" devuelve la imagen entera
 
 CLASS_COLORS = {  # RGBA
@@ -39,6 +41,18 @@ class SatParams:
     vigor_min: float = 0.6  # >= este % verde -> vigorosa
     bare_max: float = 0.25  # < este % verde -> suelo / cosechada
     meters_per_pixel: float | None = None  # resolución de la imagen original (p. ej. Sentinel-2 = 10)
+
+
+def load_image(data: bytes) -> tuple[Image.Image, float]:
+    """Abre la imagen como la procesa la app: orientación EXIF, RGB y lado máximo MAX_SIDE.
+
+    Devuelve (imagen, escala original/procesada). La usan la API, las pruebas y la línea base,
+    para que las tres analicen exactamente la misma imagen.
+    """
+    img = ImageOps.exif_transpose(Image.open(io.BytesIO(data))).convert("RGB")
+    orig_w = img.size[0]
+    img.thumbnail((MAX_SIDE, MAX_SIDE))
+    return img, orig_w / img.size[0]
 
 
 # ---------- color ----------

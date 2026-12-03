@@ -10,26 +10,25 @@ from collections import OrderedDict
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
-from fastapi.responses import FileResponse
+from fastapi import FastAPI, File, Form, HTTPException, Query, UploadFile
+from fastapi.responses import FileResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
-from PIL import Image, ImageOps
+from PIL import Image
 from pydantic import BaseModel, Field
 
-from . import history, satellite
+from . import history, predicciones, satellite
 from .sam3 import Sam3, from_env
 from .satellite import SatParams
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("app")
 
-MAX_SIDE = 2048  # las imágenes se procesan a este tamaño máximo
 MAX_UPLOAD = 25 * 1024 * 1024
 MAX_IMAGES = 6  # imágenes en memoria (para color, mosaico y recodificar)
 STATIC = Path(__file__).resolve().parent.parent / "static"
 
-# images[id] = (imagen procesada, escala original/procesada)
-state: dict = {"model": None, "images": OrderedDict()}
+# images[id] = (imagen procesada, escala original/procesada); names[id] = nombre del archivo subido
+state: dict = {"model": None, "images": OrderedDict(), "names": {}}
 
 
 def get_image(image_id: str) -> Image.Image | None:
@@ -79,6 +78,8 @@ def health():
         "variant": m.variant if m else None,
         "modelo": m.version if m else None,
         "device": m.device if m else None,
+        "entorno": predicciones.entorno(),
+        "predicciones": predicciones.destino(),
         "history_persistent": history.is_persistent(),
     }
 
@@ -90,16 +91,17 @@ def upload_image(file: UploadFile = File(...), encode: bool = True):
     if len(data) > MAX_UPLOAD:
         raise HTTPException(413, "Imagen demasiado grande (máx 25 MB)")
     try:
-        img = ImageOps.exif_transpose(Image.open(io.BytesIO(data))).convert("RGB")
+        img, scale = satellite.load_image(data)
     except Exception:
         raise HTTPException(400, "No es una imagen válida")
-    orig_w = img.size[0]
-    img.thumbnail((MAX_SIDE, MAX_SIDE))
+    orig_w = round(img.size[0] * scale)
     image_id = hashlib.sha1(data).hexdigest()[:16]
-    state["images"][image_id] = (img, orig_w / img.size[0])
+    state["images"][image_id] = (img, scale)
     state["images"].move_to_end(image_id)
+    state["names"][image_id] = (file.filename or "")[:200]
     while len(state["images"]) > MAX_IMAGES:
-        state["images"].popitem(last=False)
+        old_id, _ = state["images"].popitem(last=False)
+        state["names"].pop(old_id, None)
     secs = model().encode_image(image_id, img) if encode else 0.0
     return {"image_id": image_id, "width": img.size[0], "height": img.size[1],
             "original_width": orig_w, "encode_seconds": round(secs, 2)}
@@ -135,7 +137,38 @@ def analyze_satellite(req: SatRequest):
     res["overlay_png"] = png_b64(res.pop("overlay"))
     res["labels_png"] = png_b64(res.pop("labels"))
     res["seconds"] = round(time.perf_counter() - t0, 2)
+
+    # Cada llamada deja una línea en predicciones_<entorno>.txt (monitoreo)
+    imagen = {"id": req.image_id, "nombre": state["names"].get(req.image_id, ""),
+              "ancho": img.size[0], "alto": img.size[1]}
+    entry = predicciones.registro("/analyze/satellite", m.version, imagen, res["params"], res["summary"],
+                                  res["seconds"])
+    entry["parcelas_en_cache"] = res["parcelas_en_cache"]
+    res["prediccion_registrada"] = predicciones.guardar(entry)
     return res
+
+
+# ---------------- Reporte de predicciones ----------------
+@app.get("/predicciones")
+def predicciones_reporte(ultimas: int = Query(20, ge=1, le=500)):
+    """Resumen del archivo de predicciones de este entorno y sus últimas líneas."""
+    try:
+        regs = predicciones.leer()
+    except Exception as e:
+        log.exception("No se pudo leer el archivo de predicciones")
+        raise HTTPException(502, f"No se pudo leer el archivo de predicciones: {e}")
+    return {**predicciones.resumen(regs), "ultimas": regs[-ultimas:][::-1]}
+
+
+@app.get("/predicciones.txt")
+def predicciones_txt():
+    """El archivo de predicciones tal cual (una línea JSON por predicción)."""
+    try:
+        texto = predicciones.leer_texto()
+    except Exception as e:
+        raise HTTPException(502, f"No se pudo leer el archivo de predicciones: {e}")
+    return PlainTextResponse(texto, headers={
+        "Content-Disposition": f'attachment; filename="{predicciones.nombre_archivo()}"'})
 
 
 # ---------------- Historial ----------------
