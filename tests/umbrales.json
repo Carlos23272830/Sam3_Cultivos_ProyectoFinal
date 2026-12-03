@@ -1,0 +1,12 @@
+{
+  "descripcion": "Cambio máximo aceptado respecto a la línea base de cada imagen de prueba (manifest.json del bucket). Puntos porcentuales salvo parcelas_rel (relativo) y vari_medio (absoluto).",
+  "tolerancia": {
+    "cobertura_pct": 5,
+    "vigorosa_pct": 7,
+    "moderada_pct": 7,
+    "suelo_pct": 7,
+    "vari_medio": 0.05,
+    "parcelas_rel": 0.2
+  },
+  "cobertura_media_minima": 60
+}
