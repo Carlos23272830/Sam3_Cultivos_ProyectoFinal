@@ -16,8 +16,7 @@ from fastapi.staticfiles import StaticFiles
 from PIL import Image, ImageOps
 from pydantic import BaseModel, Field
 
-from . import crops, history, satellite
-from .crops import CropParams
+from . import history, satellite
 from .sam3 import Sam3, from_env
 from .satellite import SatParams
 
@@ -49,7 +48,7 @@ async def lifespan(_: FastAPI):
     yield
 
 
-app = FastAPI(title="SAM 3 · Cultivos", lifespan=lifespan)
+app = FastAPI(title="SAM 3 · Cultivos (satelital)", lifespan=lifespan)
 
 
 def model() -> Sam3:
@@ -103,69 +102,6 @@ def upload_image(file: UploadFile = File(...), encode: bool = True):
     secs = model().encode_image(image_id, img) if encode else 0.0
     return {"image_id": image_id, "width": img.size[0], "height": img.size[1],
             "original_width": orig_w, "encode_seconds": round(secs, 2)}
-
-
-# ---------------- Detección (cajas + máscaras) ----------------
-class SegmentRequest(BaseModel):
-    image_id: str
-    prompts: list[str] = Field(min_length=1, max_length=10)
-    threshold: float = Field(0.5, ge=0.0, le=1.0)
-    mask_threshold: float = Field(0.5, ge=0.0, le=1.0)
-
-
-def _mask_png(mask) -> str:
-    alpha = Image.fromarray(mask.astype("uint8") * 255)  # modo "L"
-    white = Image.new("L", alpha.size, 255)
-    return png_b64(Image.merge("LA", (white, alpha)))  # alfa = máscara
-
-
-@app.post("/segment")
-def segment(req: SegmentRequest):
-    m = model()
-    img, _ = image_or_404(req.image_id)
-    t0 = time.perf_counter()
-    results = []
-    for prompt in req.prompts:
-        prompt = prompt.strip()
-        if not prompt:
-            continue
-        dets = m.segment(req.image_id, prompt, img.size, req.threshold, req.mask_threshold, max_detections=100)
-        results.append({
-            "prompt": prompt,
-            "detections": [
-                {"score": round(d.score, 4), "box": [round(v, 1) for v in d.box],
-                 "area": int(d.mask.sum()), "mask_png": _mask_png(d.mask)}
-                for d in dets
-            ],
-        })
-    return {"results": results, "seconds": round(time.perf_counter() - t0, 2)}
-
-
-# ---------------- Salud del cultivo (foto de campo) ----------------
-class CropRequest(BaseModel):
-    image_id: str
-    vegetation_prompts: list[str] | None = Field(None, max_length=10)
-    soil_prompts: list[str] | None = Field(None, max_length=10)
-    threshold: float = Field(0.35, ge=0.05, le=0.95)
-    hue_healthy: float = Field(60.0, ge=40.0, le=120.0)  # tono mínimo (°) para "verde"
-    soil_similarity: float = Field(4.0, ge=0.0, le=30.0)  # tolerancia para "tierra entre plantas"
-
-
-@app.post("/analyze/crops")
-def analyze_crops(req: CropRequest):
-    m = model()
-    img, _ = image_or_404(req.image_id)
-    params = CropParams(threshold=req.threshold, hue_healthy=req.hue_healthy, soil_similarity=req.soil_similarity)
-    if req.vegetation_prompts:
-        params.vegetation_prompts = [p for p in req.vegetation_prompts if p.strip()]
-    if req.soil_prompts:
-        params.soil_prompts = [p for p in req.soil_prompts if p.strip()]
-    t0 = time.perf_counter()
-    res = crops.analyze(m, req.image_id, img, params)
-    res["overlay_png"] = png_b64(res.pop("overlay"))
-    res["prompts"] = {"vegetacion": params.vegetation_prompts, "suelo": params.soil_prompts}
-    res["seconds"] = round(time.perf_counter() - t0, 2)
-    return res
 
 
 # ---------------- Satelital (parcelas) ----------------

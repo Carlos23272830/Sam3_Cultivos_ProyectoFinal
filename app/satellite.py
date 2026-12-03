@@ -16,7 +16,6 @@ from dataclasses import dataclass, field
 import numpy as np
 from PIL import Image
 
-from .crops import hsv, vari
 from .sam3 import Sam3
 
 DEFAULT_PROMPTS = ["plot of land", "field", "crop field"]  # ver README: "agricultural field" devuelve la imagen entera
@@ -40,6 +39,23 @@ class SatParams:
     vigor_min: float = 0.6  # >= este % verde -> vigorosa
     bare_max: float = 0.25  # < este % verde -> suelo / cosechada
     meters_per_pixel: float | None = None  # resolución de la imagen original (p. ej. Sentinel-2 = 10)
+
+
+# ---------- color ----------
+def vari(rgb: np.ndarray) -> np.ndarray:
+    """Índice VARI (verdor con solo RGB) por píxel, en [-1, 1]."""
+    r, g, b = (rgb[..., i].astype(np.float32) for i in range(3))
+    den = g + r - b
+    out = np.zeros_like(g)
+    ok = np.abs(den) > 1.0
+    out[ok] = (g[ok] - r[ok]) / den[ok]
+    return np.clip(out, -1.0, 1.0)
+
+
+def hsv(image: Image.Image) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Tono en grados [0, 360), saturación y valor en [0, 1]."""
+    a = np.asarray(image.convert("RGB").convert("HSV"), dtype=np.float32)
+    return a[..., 0] * (360.0 / 255.0), a[..., 1] / 255.0, a[..., 2] / 255.0
 
 
 # ---------- segmentación (cacheada) ----------

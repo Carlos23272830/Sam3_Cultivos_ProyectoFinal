@@ -1,5 +1,5 @@
 "use strict";
-/* SAM 3 · Cultivos — interfaz con pestañas.
+/* SAM 3 · Cultivos — análisis satelital de parcelas.
  * Workspace = una pestaña de análisis (subir imagen, parámetros, visor lado a lado, guardar).
  * Viewer    = dos canvas: original | original + capa de análisis (con opacidad).
  * La "capa" (layer) es un canvas transparente del tamaño de la imagen; es lo que se guarda como overlay.png.
@@ -226,144 +226,6 @@ class Workspace {
   }
 }
 
-/** Pinta una máscara blanca/alfa (PNG) de un color en ctx. */
-function tintMask(ctx, maskImg, color, alpha) {
-  const off = tintMask.off || (tintMask.off = document.createElement("canvas"));
-  off.width = ctx.canvas.width; off.height = ctx.canvas.height;
-  const o = off.getContext("2d");
-  o.globalCompositeOperation = "source-over"; o.clearRect(0, 0, off.width, off.height);
-  o.drawImage(maskImg, 0, 0, off.width, off.height);
-  o.globalCompositeOperation = "source-in"; o.fillStyle = color; o.fillRect(0, 0, off.width, off.height);
-  ctx.globalAlpha = alpha; ctx.drawImage(off, 0, 0); ctx.globalAlpha = 1;
-}
-function labelText(ctx, text, x, y, color, size) {
-  ctx.font = `600 ${size}px system-ui, sans-serif`;
-  const w = ctx.measureText(text).width;
-  const ty = Math.max(0, y - size - 6);
-  ctx.fillStyle = color; ctx.fillRect(x, ty, w + 10, size + 6);
-  ctx.fillStyle = "#fff"; ctx.fillText(text, x + 5, ty + size + 1);
-}
-
-// ================================================================ 🌱 SALUD
-const SALUD_SEGMENTS = [
-  ["sana_pct", "Vegetación sana", "rgb(46,160,67)"],
-  ["estresada_pct", "Vegetación estresada", "rgb(230,160,20)"],
-  ["suelo_pct", "Suelo", "rgb(170,90,40)"],
-  ["otro_pct", "Otro", "var(--panel-2)"],
-];
-const VERDICT_COLOR = {
-  "saludable": "rgb(46,160,67)", "saludable con baja cobertura": "rgb(120,160,40)", "estrés moderado": "rgb(220,150,20)",
-  "estrés severo": "rgb(210,90,30)", "árido": "rgb(170,90,40)", "sin cultivo detectado": "var(--muted)",
-};
-const salud = new Workspace("salud", {
-  encode: true,
-  analyze: (ws, p) => ws.post("/analyze/crops", { threshold: p.threshold, hue_healthy: p.hue_healthy, soil_similarity: p.soil_similarity }),
-  cachedNote: ws => ws.result.mascaras_en_cache ? " (solo color, sin volver a correr SAM 3)" : "",
-  async render(ws) {
-    const d = ws.result;
-    const ov = await loadImg("data:image/png;base64," + d.overlay_png);
-    const ctx = ws.layer.getContext("2d");
-    ctx.clearRect(0, 0, ws.layer.width, ws.layer.height);
-    ctx.drawImage(ov, 0, 0, ws.layer.width, ws.layer.height);
-    const v = $("#s-verdict");
-    v.textContent = d.verdict; v.style.color = VERDICT_COLOR[d.verdict] || "inherit";
-    $("#s-explain").textContent = d.explanation;
-    $("#s-bar").innerHTML = SALUD_SEGMENTS.map(([k, , c]) => `<span style="width:${Math.max(0, d.coverage[k])}%;background:${c}"></span>`).join("");
-    $("#s-legend").innerHTML = SALUD_SEGMENTS.map(([k, n, c]) =>
-      `<li><span class="sw" style="background:${c}"></span>${n}<span class="count">${d.coverage[k]}%</span></li>`).join("");
-    const det = d.detalle;
-    $("#s-detail").innerHTML = [
-      ["Hojas amarillentas", det.amarillenta_pct + "%"], ["Hojas secas / marrones", det.seca_pct + "%"],
-      ["Tierra entre plantas", det.tierra_entre_plantas_pct + "%"], ["Sombra o sin color", det.sombra_o_sin_color_pct + "%"],
-      ["Vegetación sana / total", Math.round(d.vegetacion_sana_ratio * 100) + "%"],
-      ["VARI medio (informativo)", d.vari_medio_vegetacion ?? "—"],
-      ["Color del suelo aprendido", det.color_de_suelo_aprendido ? "sí" : "no (poco suelo visible)"],
-    ].map(([k, v]) => `<div class="row"><span>${k}</span><b>${esc(v)}</b></div>`).join("");
-  },
-  serialize(ws) {
-    const { overlay_png, ...r } = ws.result;
-    return { params: r.params, results: r,
-      summary: { verdict: r.verdict, explanation: r.explanation, coverage: r.coverage, vegetacion_sana_ratio: r.vegetacion_sana_ratio } };
-  },
-});
-
-// ================================================================ 🔲 DETECCIÓN
-const PALETTE = ["#e6194b", "#3cb44b", "#4363d8", "#f58231", "#911eb4", "#42d4f4", "#f032e6", "#bfef45", "#469990", "#9a6324"];
-const deteccion = new Workspace("deteccion", {
-  encode: true,
-  runMsg: "Detectando…",
-  init(ws) {
-    ws.dets = []; ws.sel = null;
-    for (const cb of $$("[data-v]", ws.root)) cb.onchange = () => { if (ws.result) { drawDetections(ws); ws.viewer.setLayer(ws.layer); } };
-    ws.viewer.decorate = (ctx) => {
-      const d = ws.dets.find(x => x.i === ws.sel);
-      if (!d) return;
-      const [x0, y0, x1, y1] = d.box;
-      ctx.save(); ctx.lineWidth = Math.max(3, ctx.canvas.width / 250); ctx.strokeStyle = "#fff"; ctx.setLineDash([10, 6]);
-      ctx.strokeRect(x0, y0, x1 - x0, y1 - y0); ctx.restore();
-    };
-    ws.viewer.onMove = (pt, e) => {
-      const hits = ws.dets.filter(d => pt.x >= d.box[0] && pt.x <= d.box[2] && pt.y >= d.box[1] && pt.y <= d.box[3]);
-      if (!hits.length) return ws.viewer.hideTip();
-      hits.sort((a, b) => a.area - b.area);
-      const d = hits[0];
-      ws.viewer.showTip(`<b>#${d.i} ${esc(d.prompt)}</b> · ${(d.score * 100).toFixed(0)}%<br>${fmtNum(d.area, 0)} px`, e);
-    };
-    ws.viewer.onClick = pt => {
-      const hits = ws.dets.filter(d => pt.x >= d.box[0] && pt.x <= d.box[2] && pt.y >= d.box[1] && pt.y <= d.box[3]).sort((a, b) => a.area - b.area);
-      selectDetection(ws, hits[0]?.i ?? null, true);
-    };
-  },
-  reset(ws) { ws.dets = []; ws.sel = null; $("#d-rows").innerHTML = ""; $("#d-cards").innerHTML = ""; },
-  analyze: (ws, p) => ws.post("/segment", { prompts: p.prompts.length ? p.prompts : ["plant"], threshold: p.threshold }),
-  async render(ws) {
-    ws.dets = []; ws.sel = null;
-    let i = 0;
-    for (const [pi, res] of ws.result.results.entries()) {
-      for (const d of res.detections) {
-        ws.dets.push({ i: ++i, prompt: res.prompt, color: PALETTE[pi % PALETTE.length], score: d.score, box: d.box, area: d.area,
-          maskImg: await loadImg("data:image/png;base64," + d.mask_png) });
-      }
-    }
-    drawDetections(ws);
-    $("#d-cards").innerHTML = ws.result.results.map((r, pi) => `<div class="card">
-        <div class="k"><span class="sw" style="background:${PALETTE[pi % PALETTE.length]}"></span>${esc(r.prompt)}</div>
-        <div class="v">${r.detections.length}</div><div class="s">detecciones</div></div>`).join("")
-      || `<div class="card"><div class="v">0</div><div class="s">Sin detecciones</div></div>`;
-    $("#d-rows").innerHTML = ws.dets.map(d => `<tr data-i="${d.i}"><td>${d.i}</td>
-        <td><span class="sw" style="background:${d.color}"></span> ${esc(d.prompt)}</td>
-        <td class="num">${(d.score * 100).toFixed(1)}%</td><td class="num">${fmtNum(d.area, 0)}</td>
-        <td>${d.box.map(v => Math.round(v)).join(", ")}</td></tr>`).join("");
-    for (const tr of $$("#d-rows tr")) tr.onclick = () => selectDetection(ws, +tr.dataset.i, false);
-  },
-  serialize(ws) {
-    const conteo = Object.fromEntries(ws.result.results.map(r => [r.prompt, r.detections.length]));
-    return {
-      params: readParams(ws.root),
-      summary: { conteo, total: ws.dets.length },
-      results: { detections: ws.dets.map(({ i, prompt, score, box, area }) => ({ i, prompt, score, box, area })) },
-    };
-  },
-});
-function drawDetections(ws) {
-  const show = Object.fromEntries($$("[data-v]", ws.root).map(cb => [cb.dataset.v, cb.checked]));
-  const ctx = ws.layer.getContext("2d");
-  ctx.clearRect(0, 0, ws.layer.width, ws.layer.height);
-  const lw = Math.max(2, ws.layer.width / 400), fs = Math.max(12, Math.round(ws.layer.width / 70));
-  if (show.masks) for (const d of ws.dets) tintMask(ctx, d.maskImg, d.color, 0.5);
-  for (const d of ws.dets) {
-    const [x0, y0, x1, y1] = d.box;
-    if (show.boxes) { ctx.strokeStyle = d.color; ctx.lineWidth = lw; ctx.strokeRect(x0, y0, x1 - x0, y1 - y0); }
-    if (show.labels) labelText(ctx, `${d.prompt} ${(d.score * 100).toFixed(0)}%`, x0, y0, d.color, fs);
-  }
-}
-function selectDetection(ws, i, scroll) {
-  ws.sel = ws.sel === i ? null : i;
-  for (const tr of $$("#d-rows tr")) tr.classList.toggle("sel", +tr.dataset.i === ws.sel);
-  if (scroll && ws.sel) $(`#d-rows tr[data-i="${ws.sel}"]`)?.scrollIntoView({ block: "nearest" });
-  ws.viewer.redraw();
-}
-
 // ================================================================ 🛰️ SATELITAL
 const satelital = new Workspace("satelital", {
   encode: false,  // se codifica por teselas en el servidor
@@ -527,18 +389,13 @@ function selectParcel(ws, id, scroll) {
   ws.viewer.redraw();
 }
 
-const WORKSPACES = { salud, deteccion, satelital };
+const WORKSPACES = { satelital };
 
 // ================================================================ 🕘 HISTORIAL
-const KIND_LABEL = { salud: "🌱 Salud", deteccion: "🔲 Detección", satelital: "🛰️ Satelital" };
+const KIND_LABEL = { satelital: "🛰️ Satelital" };
 const History = {
-  kind: "", dirty: true, current: null, viewer: null,
+  kind: "satelital", dirty: true, current: null, viewer: null,
   init() {
-    for (const ch of $$("#h-filter .chip")) ch.onclick = () => {
-      this.kind = ch.dataset.k;
-      for (const c of $$("#h-filter .chip")) c.setAttribute("aria-pressed", String(c === ch));
-      this.refresh();
-    };
     $("#h-refresh").onclick = () => this.refresh();
     $("#h-back").onclick = () => this.showList();
     $("#h-delete").onclick = () => this.remove();
@@ -548,8 +405,6 @@ const History = {
   },
   summaryLine(m) {
     const s = m.summary || {};
-    if (m.kind === "salud") return `${s.verdict ?? ""} · ${s.coverage?.sana_pct ?? "?"}% sana`;
-    if (m.kind === "deteccion") return Object.entries(s.conteo || {}).map(([k, v]) => `${v} ${k}`).join(" · ") || "sin detecciones";
     if (m.kind === "satelital") return `${s.parcelas ?? 0} parcelas · ${s.por_clase?.vigorosa?.area_pct ?? 0}% vigorosa`;
     return "";
   },
@@ -588,15 +443,6 @@ const History = {
   },
   summaryHTML(m) {
     const s = m.summary || {}, row = (k, v) => `<div class="row"><span>${esc(k)}</span><b>${esc(v)}</b></div>`;
-    if (m.kind === "salud") {
-      const c = s.coverage || {};
-      return `<div class="verdict" style="font-size:18px;color:${VERDICT_COLOR[s.verdict] || "inherit"}">${esc(s.verdict)}</div>
-        <div class="hint" style="margin-bottom:8px">${esc(s.explanation)}</div>` +
-        row("Vegetación sana", c.sana_pct + "%") + row("Vegetación estresada", c.estresada_pct + "%") +
-        row("Suelo", c.suelo_pct + "%") + row("Otro", c.otro_pct + "%");
-    }
-    if (m.kind === "deteccion")
-      return Object.entries(s.conteo || {}).map(([k, v]) => row(k, v)).join("") + row("Total", s.total ?? 0);
     if (m.kind === "satelital") {
       const cls = m.results?.classes || {};
       return row("Parcelas", s.parcelas) + row("Cobertura", s.cobertura_pct + "%") +
@@ -639,7 +485,7 @@ History.init();
 
 // ================================================================ pestañas y estado
 function showTab(name) {
-  if (!$(`#tab-${name}`)) name = "salud";
+  if (!$(`#tab-${name}`)) name = "satelital";
   for (const b of $$("nav.tabs button")) b.setAttribute("aria-selected", String(b.dataset.tab === name));
   for (const s of $$("section.tab")) s.hidden = s.id !== `tab-${name}`;
   if (location.hash !== "#" + name) history.replaceState(null, "", "#" + name);
@@ -647,7 +493,7 @@ function showTab(name) {
 }
 for (const b of $$("nav.tabs button")) b.onclick = () => showTab(b.dataset.tab);
 window.addEventListener("hashchange", () => showTab(location.hash.slice(1)));
-showTab(location.hash.slice(1) || "salud");
+showTab(location.hash.slice(1) || "satelital");
 
 async function poll() {
   try {

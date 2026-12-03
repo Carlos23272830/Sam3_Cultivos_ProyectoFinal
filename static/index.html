@@ -12,96 +12,11 @@
   <span class="pill" id="status">Conectando…</span>
 </header>
 <nav class="tabs" role="tablist">
-  <button role="tab" data-tab="salud">🌱 Salud del cultivo</button>
-  <button role="tab" data-tab="deteccion">🔲 Detección</button>
   <button role="tab" data-tab="satelital">🛰️ Satelital</button>
   <button role="tab" data-tab="historial">🕘 Historial</button>
 </nav>
 
 <main>
-<!-- ======================= SALUD ======================= -->
-<section class="tab" id="tab-salud" hidden>
-  <div class="ws" data-kind="salud">
-    <aside class="side">
-      <div class="panel">
-        <div class="drop"><span class="file-name">Arrastra una foto del cultivo o haz clic</span><input type="file" accept="image/*" hidden></div>
-        <div class="ws-status"></div>
-      </div>
-      <div class="panel">
-        <h3>Calibración</h3>
-        <div class="row"><span>Verde desde (tono)</span><b data-out="hue_healthy">60°</b></div>
-        <input type="range" data-p="hue_healthy" min="40" max="100" step="1" value="60" data-fmt="deg">
-        <div class="hint">Sube si se cuentan como sanas hojas que ya amarillean; baja si la foto es cálida o con bruma.</div>
-        <div class="row" style="margin-top:10px"><span>Tolerancia "tierra entre plantas"</span><b data-out="soil_similarity">4</b></div>
-        <input type="range" data-p="soil_similarity" min="0" max="16" step="0.5" value="4">
-        <div class="hint">Más alto = más marrón dentro de las plantas se considera tierra (no hoja seca).</div>
-        <div class="row" style="margin-top:10px"><span>Umbral SAM 3<span class="slow">reanaliza</span></span><b data-out="threshold">0.35</b></div>
-        <input type="range" data-p="threshold" min="0.1" max="0.8" step="0.05" value="0.35" data-fmt="2">
-        <div class="hint">Más bajo detecta más plantas.</div>
-      </div>
-      <div class="panel save-panel"></div>
-    </aside>
-    <div class="content">
-      <div class="panel placeholder empty">Sube una foto de campo para analizar la salud del cultivo.</div>
-      <div class="viewer-bar"></div>
-      <div class="compare"></div>
-      <div class="results">
-        <div class="panel">
-          <div class="verdict" id="s-verdict"></div>
-          <div class="hint" id="s-explain"></div>
-          <div class="bar" id="s-bar"></div>
-          <ul class="legend" id="s-legend"></ul>
-        </div>
-        <div class="panel">
-          <details>
-            <summary>Detalle del análisis</summary>
-            <div style="margin-top:8px; display:flex; flex-direction:column; gap:3px" id="s-detail"></div>
-          </details>
-        </div>
-      </div>
-    </div>
-  </div>
-</section>
-
-<!-- ======================= DETECCIÓN ======================= -->
-<section class="tab" id="tab-deteccion" hidden>
-  <div class="ws" data-kind="deteccion">
-    <aside class="side">
-      <div class="panel">
-        <div class="drop"><span class="file-name">Arrastra una imagen o haz clic</span><input type="file" accept="image/*" hidden></div>
-        <div class="ws-status"></div>
-      </div>
-      <div class="panel">
-        <h3>Qué buscar</h3>
-        <label class="f">Conceptos (separados por coma)</label>
-        <input type="text" data-p="prompts" value="plant, tractor, person">
-        <div class="hint">En inglés y con frases cortas: "yellow leaf", "weed", "irrigation pipe"…</div>
-        <div class="row" style="margin-top:10px"><span>Umbral de confianza<span class="slow">reanaliza</span></span><b data-out="threshold">0.50</b></div>
-        <input type="range" data-p="threshold" min="0.05" max="0.95" step="0.05" value="0.5" data-fmt="2">
-        <button class="primary run-btn" style="margin-top:12px">Detectar</button>
-      </div>
-      <div class="panel">
-        <h3>Mostrar</h3>
-        <label class="check"><input type="checkbox" data-v="boxes" checked> Cajas (bounding boxes)</label>
-        <label class="check"><input type="checkbox" data-v="masks" checked> Máscaras</label>
-        <label class="check"><input type="checkbox" data-v="labels" checked> Etiquetas y confianza</label>
-      </div>
-      <div class="panel save-panel"></div>
-    </aside>
-    <div class="content">
-      <div class="panel placeholder empty">Sube una imagen y escribe qué objetos detectar.</div>
-      <div class="viewer-bar"></div>
-      <div class="compare"></div>
-      <div class="results">
-        <div class="cards" id="d-cards"></div>
-        <div class="table-wrap"><table><thead><tr>
-          <th>#</th><th>Concepto</th><th class="num">Confianza</th><th class="num">Área (px)</th><th>Caja (x0, y0, x1, y1)</th>
-        </tr></thead><tbody id="d-rows"></tbody></table></div>
-      </div>
-    </div>
-  </div>
-</section>
-
 <!-- ======================= SATELITAL ======================= -->
 <section class="tab" id="tab-satelital" hidden>
   <div class="ws" data-kind="satelital">
@@ -166,18 +81,13 @@
 <section class="tab" id="tab-historial" hidden>
   <div id="h-list">
     <div class="hist-bar">
-      <div class="chips" id="h-filter">
-        <button class="chip" data-k="" aria-pressed="true">Todos</button>
-        <button class="chip" data-k="salud" aria-pressed="false">🌱 Salud</button>
-        <button class="chip" data-k="deteccion" aria-pressed="false">🔲 Detección</button>
-        <button class="chip" data-k="satelital" aria-pressed="false">🛰️ Satelital</button>
-      </div>
+      <h3 style="margin:0">Análisis satelitales guardados</h3>
       <span class="grow"></span>
       <button class="secondary" id="h-refresh">Actualizar</button>
     </div>
     <div class="warn" id="h-warn" hidden>El historial se guarda en un disco temporal: se perderá cuando el contenedor se reinicie. En Cloud Run monta un bucket de Cloud Storage en <code>/data</code> (ver README).</div>
     <div class="grid" id="h-grid"></div>
-    <div class="panel empty" id="h-empty" hidden>Todavía no hay análisis guardados. Usa "Guardar en historial" en cualquier pestaña.</div>
+    <div class="panel empty" id="h-empty" hidden>Todavía no hay análisis guardados. Usa "Guardar en historial" en la pestaña Satelital.</div>
   </div>
   <div id="h-detail" hidden>
     <div class="detail-head">

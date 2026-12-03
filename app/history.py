@@ -22,7 +22,7 @@ from pathlib import Path
 
 from PIL import Image, ImageOps
 
-KINDS = {"salud", "deteccion", "satelital"}
+KINDS = {"satelital"}
 _ID = re.compile(r"^[0-9a-f]{12}$")
 MAX_SIDE = 2048
 
