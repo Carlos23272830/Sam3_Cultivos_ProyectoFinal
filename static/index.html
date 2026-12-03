@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SAM 3 Cultivos</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header>
+  <h1>SAM 3 · Cultivos</h1>
+  <span class="pill" id="status">Conectando…</span>
+</header>
+<nav class="tabs" role="tablist">
+  <button role="tab" data-tab="salud">🌱 Salud del cultivo</button>
+  <button role="tab" data-tab="deteccion">🔲 Detección</button>
+  <button role="tab" data-tab="satelital">🛰️ Satelital</button>
+  <button role="tab" data-tab="historial">🕘 Historial</button>
+</nav>
+
+<main>
+<!-- ======================= SALUD ======================= -->
+<section class="tab" id="tab-salud" hidden>
+  <div class="ws" data-kind="salud">
+    <aside class="side">
+      <div class="panel">
+        <div class="drop"><span class="file-name">Arrastra una foto del cultivo o haz clic</span><input type="file" accept="image/*" hidden></div>
+        <div class="ws-status"></div>
+      </div>
+      <div class="panel">
+        <h3>Calibración</h3>
+        <div class="row"><span>Verde desde (tono)</span><b data-out="hue_healthy">60°</b></div>
+        <input type="range" data-p="hue_healthy" min="40" max="100" step="1" value="60" data-fmt="deg">
+        <div class="hint">Sube si se cuentan como sanas hojas que ya amarillean; baja si la foto es cálida o con bruma.</div>
+        <div class="row" style="margin-top:10px"><span>Tolerancia "tierra entre plantas"</span><b data-out="soil_similarity">4</b></div>
+        <input type="range" data-p="soil_similarity" min="0" max="16" step="0.5" value="4">
+        <div class="hint">Más alto = más marrón dentro de las plantas se considera tierra (no hoja seca).</div>
+        <div class="row" style="margin-top:10px"><span>Umbral SAM 3<span class="slow">reanaliza</span></span><b data-out="threshold">0.35</b></div>
+        <input type="range" data-p="threshold" min="0.1" max="0.8" step="0.05" value="0.35" data-fmt="2">
+        <div class="hint">Más bajo detecta más plantas.</div>
+      </div>
+      <div class="panel save-panel"></div>
+    </aside>
+    <div class="content">
+      <div class="panel placeholder empty">Sube una foto de campo para analizar la salud del cultivo.</div>
+      <div class="viewer-bar"></div>
+      <div class="compare"></div>
+      <div class="results">
+        <div class="panel">
+          <div class="verdict" id="s-verdict"></div>
+          <div class="hint" id="s-explain"></div>
+          <div class="bar" id="s-bar"></div>
+          <ul class="legend" id="s-legend"></ul>
+        </div>
+        <div class="panel">
+          <details>
+            <summary>Detalle del análisis</summary>
+            <div style="margin-top:8px; display:flex; flex-direction:column; gap:3px" id="s-detail"></div>
+          </details>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ======================= DETECCIÓN ======================= -->
+<section class="tab" id="tab-deteccion" hidden>
+  <div class="ws" data-kind="deteccion">
+    <aside class="side">
+      <div class="panel">
+        <div class="drop"><span class="file-name">Arrastra una imagen o haz clic</span><input type="file" accept="image/*" hidden></div>
+        <div class="ws-status"></div>
+      </div>
+      <div class="panel">
+        <h3>Qué buscar</h3>
+        <label class="f">Conceptos (separados por coma)</label>
+        <input type="text" data-p="prompts" value="plant, tractor, person">
+        <div class="hint">En inglés y con frases cortas: "yellow leaf", "weed", "irrigation pipe"…</div>
+        <div class="row" style="margin-top:10px"><span>Umbral de confianza<span class="slow">reanaliza</span></span><b data-out="threshold">0.50</b></div>
+        <input type="range" data-p="threshold" min="0.05" max="0.95" step="0.05" value="0.5" data-fmt="2">
+        <button class="primary run-btn" style="margin-top:12px">Detectar</button>
+      </div>
+      <div class="panel">
+        <h3>Mostrar</h3>
+        <label class="check"><input type="checkbox" data-v="boxes" checked> Cajas (bounding boxes)</label>
+        <label class="check"><input type="checkbox" data-v="masks" checked> Máscaras</label>
+        <label class="check"><input type="checkbox" data-v="labels" checked> Etiquetas y confianza</label>
+      </div>
+      <div class="panel save-panel"></div>
+    </aside>
+    <div class="content">
+      <div class="panel placeholder empty">Sube una imagen y escribe qué objetos detectar.</div>
+      <div class="viewer-bar"></div>
+      <div class="compare"></div>
+      <div class="results">
+        <div class="cards" id="d-cards"></div>
+        <div class="table-wrap"><table><thead><tr>
+          <th>#</th><th>Concepto</th><th class="num">Confianza</th><th class="num">Área (px)</th><th>Caja (x0, y0, x1, y1)</th>
+        </tr></thead><tbody id="d-rows"></tbody></table></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ======================= SATELITAL ======================= -->
+<section class="tab" id="tab-satelital" hidden>
+  <div class="ws" data-kind="satelital">
+    <aside class="side">
+      <div class="panel">
+        <div class="drop"><span class="file-name">Arrastra una imagen satelital o haz clic</span><input type="file" accept="image/*" hidden></div>
+        <div class="ws-status"></div>
+      </div>
+      <div class="panel">
+        <h3>Delimitar parcelas</h3>
+        <label class="f">Prompts</label>
+        <input type="text" data-p="prompts" value="plot of land, field, crop field">
+        <div class="hint">Evita "agricultural field": SAM 3 lo interpreta como toda la imagen.</div>
+        <label class="f">Mosaico <span class="slow">reanaliza</span></label>
+        <select data-p="tiles">
+          <option value="1">1×1 · rápido</option>
+          <option value="2" selected>2×2 · recomendado</option>
+          <option value="3">3×3 · parcelas pequeñas</option>
+        </select>
+        <div class="hint">Divide la imagen para encontrar más parcelas (SAM 3 detecta hasta 200 por pasada).</div>
+        <div class="row" style="margin-top:10px"><span>Umbral SAM 3<span class="slow">reanaliza</span></span><b data-out="threshold">0.10</b></div>
+        <input type="range" data-p="threshold" min="0.02" max="0.6" step="0.02" value="0.1" data-fmt="2">
+        <div class="hint">Las parcelas individuales puntúan bajo (0.1–0.5): subirlo deja solo las más claras.</div>
+        <div class="row" style="margin-top:10px"><span>Área mínima de parcela<span class="slow">reanaliza</span></span><b data-out="min_area_pct">0.02%</b></div>
+        <input type="range" data-p="min_area_pct" min="0" max="1" step="0.01" value="0.02" data-fmt="pct">
+        <button class="primary run-btn" style="margin-top:12px">Delimitar y analizar</button>
+      </div>
+      <div class="panel">
+        <h3>Clasificación (instantánea)</h3>
+        <div class="row"><span>Verde desde (tono)</span><b data-out="hue_green">65°</b></div>
+        <input type="range" data-p="hue_green" min="40" max="110" step="1" value="65" data-fmt="deg">
+        <div class="row" style="margin-top:10px"><span>Vigorosa si verde ≥</span><b data-out="vigor_min">60%</b></div>
+        <input type="range" data-p="vigor_min" min="0.05" max="1" step="0.05" value="0.6" data-fmt="frac">
+        <div class="row" style="margin-top:10px"><span>Suelo si verde &lt;</span><b data-out="bare_max">25%</b></div>
+        <input type="range" data-p="bare_max" min="0" max="0.95" step="0.05" value="0.25" data-fmt="frac">
+        <label class="f" style="margin-top:12px">Metros por píxel (opcional)</label>
+        <input type="number" data-p="meters_per_pixel" min="0" step="0.1" placeholder="p. ej. 10 (Sentinel-2)">
+        <div class="hint">Resolución de la imagen original, para calcular hectáreas.</div>
+      </div>
+      <div class="panel save-panel"></div>
+    </aside>
+    <div class="content">
+      <div class="panel placeholder empty">Sube una imagen satelital de campos de cultivo: se delimitará cada parcela y se medirá su vigor.</div>
+      <div class="viewer-bar"></div>
+      <div class="compare"></div>
+      <div class="results">
+        <div class="cards" id="t-cards"></div>
+        <div class="row" style="justify-content:flex-start; gap:10px">
+          <span>Filtrar:</span><div class="chips" id="t-chips"></div>
+        </div>
+        <div class="table-wrap"><table><thead><tr>
+          <th data-sort="id" class="num">#</th><th data-sort="clase">Clase</th><th data-sort="area_pct" class="num">Área</th>
+          <th data-sort="verde_pct" class="num">% verde</th><th data-sort="vari" class="num">VARI</th>
+          <th>Color</th><th data-sort="score" class="num">Confianza</th>
+        </tr></thead><tbody id="t-rows"></tbody></table></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ======================= HISTORIAL ======================= -->
+<section class="tab" id="tab-historial" hidden>
+  <div id="h-list">
+    <div class="hist-bar">
+      <div class="chips" id="h-filter">
+        <button class="chip" data-k="" aria-pressed="true">Todos</button>
+        <button class="chip" data-k="salud" aria-pressed="false">🌱 Salud</button>
+        <button class="chip" data-k="deteccion" aria-pressed="false">🔲 Detección</button>
+        <button class="chip" data-k="satelital" aria-pressed="false">🛰️ Satelital</button>
+      </div>
+      <span class="grow"></span>
+      <button class="secondary" id="h-refresh">Actualizar</button>
+    </div>
+    <div class="warn" id="h-warn" hidden>El historial se guarda en un disco temporal: se perderá cuando el contenedor se reinicie. En Cloud Run monta un bucket de Cloud Storage en <code>/data</code> (ver README).</div>
+    <div class="grid" id="h-grid"></div>
+    <div class="panel empty" id="h-empty" hidden>Todavía no hay análisis guardados. Usa "Guardar en historial" en cualquier pestaña.</div>
+  </div>
+  <div id="h-detail" hidden>
+    <div class="detail-head">
+      <button class="secondary" id="h-back">← Volver</button>
+      <h2 id="h-title"></h2>
+      <button class="secondary" id="h-reopen">Abrir y reanalizar</button>
+      <button class="secondary" id="h-download">Descargar imagen analizada</button>
+      <button class="secondary danger" id="h-delete">Eliminar</button>
+    </div>
+    <div class="ws has-image" style="grid-template-columns: 300px minmax(0,1fr)">
+      <aside class="side">
+        <div class="panel"><h3>Datos</h3><dl class="meta" id="h-meta"></dl></div>
+        <div class="panel"><h3>Resumen</h3><div id="h-summary"></div></div>
+        <div class="panel"><details><summary>Parámetros usados</summary><pre id="h-params"></pre></details></div>
+      </aside>
+      <div class="content">
+        <div class="viewer-bar"></div>
+        <div class="compare"></div>
+      </div>
+    </div>
+  </div>
+</section>
+</main>
+<div class="toast" id="toast" hidden></div>
+<script src="/static/app.js"></script>
+</body>
+</html>

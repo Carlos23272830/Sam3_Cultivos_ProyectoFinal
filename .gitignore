@@ -1,0 +1,26 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+
+# Modelos y datos: viven en el bucket, nunca en el repo
+*.onnx
+*.onnx_data
+*.onnx.data
+models/
+test_data/
+data/
+
+# Credenciales
+.env
+*.json.key
+gcp-key*.json
+
+# Editor / SO
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
