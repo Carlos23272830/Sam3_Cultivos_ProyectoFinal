@@ -15,9 +15,11 @@ services:
       SAM3_DEVICE: auto         # auto | cpu | cuda
       SAM3_THREADS: "0"         # 0 = todos los núcleos
       SAM3_IMAGE_CACHE: "3"     # imágenes codificadas en RAM (~110 MB c/u)
+      APP_ENV: local            # -> /data/predicciones/predicciones_local.txt
+      # PREDICCIONES_URI: gs://mi-bucket/predicciones   # opcional: escribir en un bucket
     volumes:
       - sam3-models:/models
-      - sam3-data:/data         # historial de análisis (persiste entre reinicios)
+      - sam3-data:/data         # historial y predicciones (persisten entre reinicios)
     restart: unless-stopped
 
 volumes:
