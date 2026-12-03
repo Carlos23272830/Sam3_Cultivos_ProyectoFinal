@@ -1,0 +1,15 @@
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+markers = [
+    "modelo: necesita el modelo SAM 3 real y los datos de prueba (etapa test del pipeline)",
+]
+addopts = "-ra"
+
+[tool.ruff]
+line-length = 125
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B"]
+ignore = ["B008"]  # File(...) / Query(...) como valor por defecto es el patrón de FastAPI
