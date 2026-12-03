@@ -1,0 +1,199 @@
+# CI/CD de SAM 3 · Cultivos (satelital)
+#
+# Cada push a dev o prod corre:
+#   lint           ruff
+#   test           pruebas rápidas + datos de prueba del bucket + modelo de Hugging Face
+#                  + prueba 1 (el modelo responde) + prueba 2 (sin cambio significativo en la métrica)
+#   build-promote  construye el contenedor (descarga el modelo en el build), lo sube a
+#                  Artifact Registry y actualiza el servicio de Cloud Run de la rama:
+#                  dev -> sam3-cultivos-dev, prod -> sam3-cultivos-prod
+#
+# Configuración (Settings -> Secrets and variables -> Actions). Ver README, sección "Despliegue".
+name: CI/CD
+
+on:
+  push:
+    branches: [dev, prod]
+  workflow_dispatch:
+
+concurrency:
+  group: cicd-${{ github.ref_name }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  PYTHON_VERSION: "3.11"
+  SAM3_VARIANT: ${{ vars.SAM3_VARIANT || 'q4' }}
+  SAM3_REPO_ID: ${{ vars.SAM3_REPO_ID || 'tepirale/sam3-ONNX' }}
+  SAM3_REVISION: ${{ vars.SAM3_REVISION || 'main' }}
+  HF_TOKEN: ${{ secrets.HF_TOKEN }}
+
+jobs:
+  lint:
+    name: lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - run: pip install ruff==0.8.6
+      - run: ruff check .
+
+  test:
+    name: test
+    needs: lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      SAM3_MODEL_DIR: ${{ github.workspace }}/models
+      TEST_DATA_DIR: ${{ github.workspace }}/test_data
+      TEST_DATA_URI: ${{ vars.TEST_DATA_URI }}
+      SAM3_TESTS_REQUIRE_MODEL: "1"  # sin modelo o sin datos la etapa falla (no se omite)
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: requirements*.txt
+
+      - name: Instalar dependencias
+        run: pip install -r requirements-dev.txt
+
+      - name: Pruebas rápidas (API y registro de predicciones, modelo falso)
+        run: python -m pytest -m "not modelo" -v
+
+      - name: Autenticar en Google Cloud (datos de prueba en un bucket)
+        if: startsWith(vars.TEST_DATA_URI, 'gs://')
+        uses: google-github-actions/auth@v2
+        with:
+          credentials_json: ${{ secrets.GCP_SA_KEY }}
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_SA_EMAIL }}
+
+      - name: Descargar datos de prueba del bucket
+        run: python scripts/descargar_datos_prueba.py --dir "$TEST_DATA_DIR"
+
+      - name: Caché del modelo
+        uses: actions/cache@v4
+        with:
+          path: models
+          key: sam3-${{ env.SAM3_REPO_ID }}-${{ env.SAM3_REVISION }}-${{ env.SAM3_VARIANT }}
+
+      - name: Descargar el modelo (Hugging Face)
+        run: python scripts/descargar_modelo.py --dir "$SAM3_MODEL_DIR"
+
+      - name: Prueba 1 y 2 con el modelo real
+        run: python -m pytest -m modelo -v
+
+      - name: Reporte de métricas
+        if: always()
+        run: |
+          if [ -f reportes/metricas.md ]; then cat reportes/metricas.md >> "$GITHUB_STEP_SUMMARY"; fi
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: reporte-metricas-${{ github.ref_name }}
+          path: reportes/
+          if-no-files-found: ignore
+
+  build-promote:
+    name: build/promote
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    environment:
+      name: ${{ github.ref_name }}
+      url: ${{ steps.deploy.outputs.url }}
+    permissions:
+      contents: read
+      id-token: write  # para Workload Identity Federation (si se usa)
+    env:
+      SERVICE: sam3-cultivos-${{ github.ref_name }}
+      REGION: ${{ vars.GCP_REGION }}
+      PROJECT: ${{ vars.GCP_PROJECT_ID }}
+      IMAGE: ${{ vars.GCP_REGION }}-docker.pkg.dev/${{ vars.GCP_PROJECT_ID }}/${{ vars.AR_REPO || 'sam3' }}/sam3-cultivos
+      ORT_PACKAGE: ${{ vars.RUN_GPU == 'true' && 'onnxruntime-gpu[cuda,cudnn]==1.22.0' || 'onnxruntime==1.22.0' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Revisar configuración
+        run: |
+          faltan=""
+          [ -n "$PROJECT" ] || faltan="$faltan GCP_PROJECT_ID"
+          [ -n "$REGION" ] || faltan="$faltan GCP_REGION"
+          [ -n "${{ vars.PREDICCIONES_URI }}" ] || faltan="$faltan PREDICCIONES_URI"
+          if [ -n "$faltan" ]; then
+            echo "::error::Faltan variables de Actions:$faltan (ver README, sección Despliegue)"
+            exit 1
+          fi
+
+      - name: Liberar espacio en disco (la imagen con CUDA pesa varios GB)
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL && df -h /
+
+      - uses: google-github-actions/auth@v2
+        with:
+          credentials_json: ${{ secrets.GCP_SA_KEY }}
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_SA_EMAIL }}
+
+      - uses: google-github-actions/setup-gcloud@v2
+
+      - name: Construir el contenedor (el modelo se descarga de Hugging Face en el build)
+        run: |
+          gcloud auth configure-docker "$REGION-docker.pkg.dev" --quiet
+          docker build \
+            --build-arg ORT_PACKAGE="$ORT_PACKAGE" \
+            --build-arg SAM3_VARIANT="$SAM3_VARIANT" \
+            --build-arg SAM3_REPO_ID="$SAM3_REPO_ID" \
+            --build-arg SAM3_REVISION="$SAM3_REVISION" \
+            -t "$IMAGE:${{ github.sha }}" -t "$IMAGE:${{ github.ref_name }}" .
+
+      - name: Subir la imagen a Artifact Registry
+        run: docker push --all-tags "$IMAGE"
+
+      - name: Desplegar en Cloud Run
+        id: deploy
+        run: |
+          args=(
+            --image "$IMAGE:${{ github.sha }}"
+            --region "$REGION" --project "$PROJECT"
+            --port 8080
+            --memory "${{ vars.RUN_MEMORY || '16Gi' }}" --cpu "${{ vars.RUN_CPU || '4' }}"
+            --timeout 900 --concurrency 4
+            --min-instances 0 --max-instances "${{ vars.RUN_MAX_INSTANCES || '1' }}"
+            --allow-unauthenticated
+            --set-env-vars "APP_ENV=${{ github.ref_name }},PREDICCIONES_URI=${{ vars.PREDICCIONES_URI }}"
+            --labels "rama=${{ github.ref_name }},commit=${GITHUB_SHA::7}"
+          )
+          if [ -n "${{ vars.RUN_SA_EMAIL }}" ]; then args+=(--service-account "${{ vars.RUN_SA_EMAIL }}"); fi
+          if [ "${{ vars.RUN_GPU }}" = "true" ]; then
+            args+=(--gpu 1 --gpu-type nvidia-l4 --no-gpu-zonal-redundancy --no-cpu-throttling)
+          fi
+          gcloud run deploy "$SERVICE" "${args[@]}" --quiet
+          url=$(gcloud run services describe "$SERVICE" --region "$REGION" --project "$PROJECT" --format 'value(status.url)')
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+
+      - name: Verificar el endpoint (/health)
+        run: |
+          url="${{ steps.deploy.outputs.url }}"
+          for i in $(seq 1 30); do
+            if body=$(curl -fsS --max-time 60 "$url/health") && echo "$body" | grep -q '"ready":true'; then
+              echo "$body"
+              {
+                echo "### Desplegado en \`${{ github.ref_name }}\`"
+                echo ""
+                echo "- Endpoint: $url"
+                echo "- Imagen: \`$IMAGE:${{ github.sha }}\`"
+                echo "- Health: \`$body\`"
+              } >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            echo "Esperando a que el servicio esté listo ($i/30)..."; sleep 10
+          done
+          echo "::error::El servicio no respondió /health a tiempo"; exit 1
