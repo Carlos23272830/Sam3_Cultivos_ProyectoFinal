@@ -27,3 +27,6 @@ Thumbs.db
 
 # Capturas locales de pruebas (las imágenes van al bucket)
 capturas/
+
+# Reportes generados por las pruebas
+reportes/
