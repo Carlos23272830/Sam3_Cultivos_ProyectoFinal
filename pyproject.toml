@@ -12,4 +12,7 @@ target-version = "py311"
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B"]
-ignore = ["B008"]  # File(...) / Query(...) como valor por defecto es el patrón de FastAPI
+ignore = [
+    "B008",  # File(...) / Query(...) como valor por defecto es el patrón de FastAPI
+    "B904",  # HTTPException dentro de except: el traceback original no aporta al cliente
+]

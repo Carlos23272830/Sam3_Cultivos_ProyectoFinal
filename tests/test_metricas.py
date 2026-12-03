@@ -60,8 +60,9 @@ def _escribir_reporte(out, version, umbrales):
         a, b = r["actual"], r["linea_base"]
         estado = "✅" if not r["errores"] else ("⚠️ difícil" if r["caso_dificil"] else "❌")
         filas.append(
-            f"| {Path(img).stem} | {estado} | {a['parcelas']} ({b['parcelas']}) | {a['cobertura_pct']} ({b['cobertura_pct']}) "
-            f"| {a['vigorosa_pct']} ({b['vigorosa_pct']}) | {a['moderada_pct']} ({b['moderada_pct']}) "
+            f"| {Path(img).stem} | {estado} | {a['parcelas']} ({b['parcelas']}) "
+            f"| {a['cobertura_pct']} ({b['cobertura_pct']}) | {a['vigorosa_pct']} ({b['vigorosa_pct']}) "
+            f"| {a['moderada_pct']} ({b['moderada_pct']}) "
             f"| {a['suelo_pct']} ({b['suelo_pct']}) | {r['segundos']} |"
         )
     md = [

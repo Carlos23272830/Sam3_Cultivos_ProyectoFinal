@@ -71,7 +71,8 @@ def main() -> None:
         caso["linea_base"] = m
 
     fuente = medir_url.version if a.url else medir_local.version
-    manifest["fuente"] = f"generar_linea_base.py · {fuente} · {'endpoint ' + a.url if a.url else 'modelo local'} · {date.today()}"
+    origen = f"endpoint {a.url}" if a.url else "modelo local"
+    manifest["fuente"] = f"generar_linea_base.py · {fuente} · {origen} · {date.today()}"
     (data_dir / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
     print(f"Línea base actualizada en {data_dir / 'manifest.json'}. Súbela de nuevo al bucket de datos de prueba.")
 
